@@ -24,6 +24,7 @@
     "import:open-data": "node scripts/import-open-data-postgres.js",
     "import:open-data:full": "node scripts/import-open-data-postgres.js --profile=full-local --sources=all",
     "postinstall": "node node_modules/playwright-core/cli.js install chromium",
+    "probe:spz-vin": "node scripts/probe-spz-vin-providers.js",
     "start": "node scripts/start.js",
     "test:error-copy": "node scripts/check-public-error-copy.js",
     "test:lean-import": "node scripts/import-open-data-postgres.js --self-check",

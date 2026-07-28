@@ -100,6 +100,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (requestUrl.pathname === "/api/admin/spz-vin-probe") {
+      await handleSpzVinProbe(req, requestUrl, res);
+      return;
+    }
+
     if (requestUrl.pathname === "/api/health") {
       const runtimeStatus = safeGetLookupRuntimeStatus();
       const openDataStatus = await safeGetOpenDataRuntimeStatus();
@@ -473,6 +478,40 @@ async function handleLookupStats(req, requestUrl, res) {
     sendJson(res, 502, {
       message: "Nepodarilo se nacist lookup statistiky.",
       detail: error.message
+    });
+  }
+}
+
+async function handleSpzVinProbe(req, requestUrl, res) {
+  const adminToken = getLookupAdminToken();
+
+  if (!adminToken) {
+    sendJson(res, 403, {
+      message: "Probe neni zapnuty. Nastavte LOOKUP_ADMIN_TOKEN."
+    });
+    return;
+  }
+
+  if (!isAuthorizedAdminRequest(req, requestUrl, adminToken)) {
+    sendJson(res, 401, {
+      message: "Chybi platny admin token."
+    });
+    return;
+  }
+
+  try {
+    const { probeSpzVinProviders } = require("./lib/spz-vin-probe");
+    const report = await probeSpzVinProviders({
+      plate: requestUrl.searchParams.get("plate") || requestUrl.searchParams.get("spz") || "",
+      provider: requestUrl.searchParams.get("provider") || "",
+      timeoutMs: Number(requestUrl.searchParams.get("timeout")) || null,
+      includeEgressIp: requestUrl.searchParams.get("egress") !== "0"
+    });
+    sendJson(res, 200, report);
+  } catch (error) {
+    sendJson(res, error.code === "INVALID_PLATE" ? 400 : 502, {
+      message: error.code === "INVALID_PLATE" ? error.message : "Probe SPZ->VIN provideru selhal.",
+      detail: error.code === "INVALID_PLATE" ? null : error.message
     });
   }
 }

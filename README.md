@@ -224,6 +224,48 @@ Skutecne externi dohledani se spousti jen s explicitnim potvrzenim, protoze odes
 npm run db:backfill-plates -- --ico 06649114 --limit 20 --confirm-external-lookup
 ```
 
+## Probe: SPZ -> VIN přímo z Railway bez tunelu
+
+Rychlý SPZ -> VIN převod dnes primárně používá přímé JSON rozhraní PVZP (`PVZP_DIRECT_LOOKUP_URL`), bez browseru a bez tunelu. Jestli pojišťovna funguje z Railway napřímo, závisí na tom, zda její WAF neblokuje datacentrální IP Railway — proto se test musí spustit přímo z Railway kontejneru, ne z lokálu.
+
+Na nasazené službě (s nastaveným `LOOKUP_ADMIN_TOKEN`):
+
+```bash
+curl -H "Authorization: Bearer $LOOKUP_ADMIN_TOKEN" "https://vase-domena/api/admin/spz-vin-probe?plate=5AC5678"
+```
+
+Endpoint z Railway kontejneru napřímo obešle všechny nakonfigurované providery a vrátí pro každého verdikt (`vin-found`, `blocked`, `http-error`, `timeout`, ...), HTTP status, latenci, nalezený VIN a indikátory blokace (Cloudflare, captcha, HTTP 403/429). Součástí odpovědi je i egress IP kontejneru, aby šlo doložit, že požadavek nešel přes tunel. Stejný probe jde spustit i jako CLI (lokálně nebo přes `railway run`):
+
+```bash
+npm run probe:spz-vin -- --plate 5AC5678
+npm run probe:spz-vin -- --plate 5AC5678 --provider pvzp-direct --json
+```
+
+Exit code je `0`, pokud alespoň jeden provider vrátil VIN napřímo, jinak `2`.
+
+Vestavěný provider je `pvzp-direct`. Další kandidátní pojišťovny (např. endpoint online kalkulačky odkoukaný z devtools) se přidávají bez změny kódu přes `SPZ_VIN_PROBE_PROVIDERS`:
+
+```json
+[
+  {
+    "name": "insurer-x",
+    "url": "https://kalkulacka.example.cz/api/vehicle?plate={plate}",
+    "method": "GET",
+    "headers": { "Referer": "https://kalkulacka.example.cz/" }
+  },
+  {
+    "name": "insurer-y",
+    "url": "https://online.example.cz/api/vehicle-lookup",
+    "method": "POST",
+    "body": { "licensePlate": "{plate_raw}" }
+  }
+]
+```
+
+V šablonách `url` i `body` se `{plate}` nahradí URL-enkódovanou SPZ a `{plate_raw}` surovou SPZ. Probe pak v odpovědi automaticky hledá VIN (17 znaků bez `I/O/Q`) v JSON polích i v surovém textu. Jakmile probe potvrdí funkčního providera, `pvzp-direct` už je zapojený do produkčního lookupu (`PVZP_DIRECT_LOOKUP_ENABLED=true`, výchozí); pro nového providera je potřeba doplnit normalizaci odpovědi do `vehicle-service.js`.
+
+Pokud `pvzp-direct` z Railway vrací `blocked`/`http-403`, znamená to, že PVZP blokuje IP rozsah Railway a bez tunelu (Browserless, vlastní proxy s rezidenční IP) tento zdroj z Railway nepůjde — pak má smysl probe rozšířit o dalšího kandidáta a najít pojišťovnu, která datacentrální IP neblokuje.
+
 ## Railway diagnostika
 
 - `.env` se nedeployuje z GitHubu, takze vsechny potrebne promenne nastavte v `Railway > Variables`.
